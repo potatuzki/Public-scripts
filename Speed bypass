@@ -1,0 +1,194 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+local velocidad = 20
+local flotando = false
+local conexion
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "FlotacionGUI"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local cuadro = Instance.new("Frame")
+cuadro.Size = UDim2.new(0, 220, 0, 150)
+cuadro.Position = UDim2.new(0.5, -110, 0.5, -75)
+cuadro.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+cuadro.BorderSizePixel = 0
+cuadro.Active = true
+cuadro.Parent = gui
+
+local esquina = Instance.new("UICorner")
+esquina.CornerRadius = UDim.new(0, 10)
+esquina.Parent = cuadro
+
+local titulo = Instance.new("TextLabel")
+titulo.Size = UDim2.new(1, 0, 0, 35)
+titulo.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+titulo.Text = "FLOTACIÓN"
+titulo.TextColor3 = Color3.new(1, 1, 1)
+titulo.TextSize = 16
+titulo.Font = Enum.Font.GothamBold
+titulo.Parent = cuadro
+
+local boton = Instance.new("TextButton")
+boton.Size = UDim2.new(0.9, 0, 0, 35)
+boton.Position = UDim2.new(0.05, 0, 0, 45)
+boton.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+boton.Text = "DESACTIVADO"
+boton.TextColor3 = Color3.new(1, 1, 1)
+boton.TextSize = 14
+boton.Font = Enum.Font.GothamBold
+boton.Parent = cuadro
+
+local entrada = Instance.new("TextBox")
+entrada.Size = UDim2.new(0.9, 0, 0, 35)
+entrada.Position = UDim2.new(0.05, 0, 0, 95)
+entrada.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+entrada.Text = "20"
+entrada.PlaceholderText = "Velocidad"
+entrada.TextColor3 = Color3.new(1, 1, 1)
+entrada.TextSize = 14
+entrada.Font = Enum.Font.Gotham
+entrada.ClearTextOnFocus = false
+entrada.Parent = cuadro
+
+local function actualizarVelocidad()
+    local valor = tonumber(entrada.Text)
+
+    if valor and valor >= 0 then
+        velocidad = math.clamp(valor, 0, 200)
+    else
+        entrada.Text = tostring(velocidad)
+    end
+end
+
+entrada.FocusLost:Connect(actualizarVelocidad)
+
+local function obtenerPersonaje()
+    local character = player.Character
+    if not character then return end
+
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+
+    if humanoid and root then
+        return character, humanoid, root
+    end
+end
+
+local function detenerFlotacion()
+    flotando = false
+
+    if conexion then
+        conexion:Disconnect()
+        conexion = nil
+    end
+
+    boton.Text = "DESACTIVADO"
+    boton.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+end
+
+local function iniciarFlotacion()
+    local character, humanoid, root = obtenerPersonaje()
+    if not character then return end
+
+    flotando = true
+
+    boton.Text = "ACTIVADO"
+    boton.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
+
+    conexion = RunService.Heartbeat:Connect(function()
+        if not flotando then return end
+
+        local personajeActual, humanoidActual, rootActual = obtenerPersonaje()
+
+        if not personajeActual then
+            detenerFlotacion()
+            return
+        end
+
+        local direccion = humanoidActual.MoveDirection
+
+        if direccion.Magnitude > 0 then
+            local raycastParams = RaycastParams.new()
+            raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+            raycastParams.FilterDescendantsInstances = {personajeActual}
+
+            local resultado = workspace:Raycast(
+                rootActual.Position,
+                Vector3.new(0, -10, 0),
+                raycastParams
+            )
+
+            local altura = 3
+
+            if resultado then
+                altura = math.max(
+                    2.5,
+                    resultado.Distance - humanoidActual.HipHeight
+                )
+            end
+
+            local nuevaPosicion = rootActual.Position + direccion * velocidad * 0.016
+
+            rootActual.AssemblyLinearVelocity = Vector3.new(
+                direccion.X * velocidad,
+                rootActual.AssemblyLinearVelocity.Y,
+                direccion.Z * velocidad
+            )
+        end
+    end)
+end
+
+boton.MouseButton1Click:Connect(function()
+    if flotando then
+        detenerFlotacion()
+    else
+        iniciarFlotacion()
+    end
+end)
+
+local arrastrando = false
+local inicio
+local posicionInicial
+
+titulo.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        arrastrando = true
+        inicio = input.Position
+        posicionInicial = cuadro.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if arrastrando and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local delta = input.Position - inicio
+
+        cuadro.Position = UDim2.new(
+            posicionInicial.X.Scale,
+            posicionInicial.X.Offset + delta.X,
+            posicionInicial.Y.Scale,
+            posicionInicial.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        arrastrando = false
+    end
+end)
+
+player.CharacterAdded:Connect(function()
+    detenerFlotacion()
+end)
